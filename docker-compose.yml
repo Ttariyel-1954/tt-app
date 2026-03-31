@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: temir_tikinti_db
+      POSTGRES_USER: ttadmin
+      POSTGRES_PASSWORD: ${DB_PASS:-tt2026secure}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ttadmin -d temir_tikinti_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./api
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: temir_tikinti_db
+      DB_USER: ttadmin
+      DB_PASS: ${DB_PASS:-tt2026secure}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-sonnet-4-20250514}
+      PORT: 3001
+    volumes:
+      - uploads:/app/uploads
+
+  dashboard:
+    build: ./dashboard
+    restart: always
+    depends_on:
+      - api
+    environment:
+      API_URL: http://api:3001/api
+
+  nginx:
+    image: nginx:alpine
+    restart: always
+    ports:
+      - "${PORT:-80}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - api
+      - dashboard
+
+volumes:
+  pgdata:
+  uploads:
